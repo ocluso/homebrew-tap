@@ -1,0 +1,70 @@
+name: Update from the latest release
+
+# Keeps Formula/ocluso.rb and Casks/ocluso-app.rb at the latest release of ocluso/ocluso.
+# The tap looks by itself, every hour: ocluso/ocluso has no key or token for this
+# repository, and this one has none for it. update.sh says what it checks before it
+# writes anything.
+#
+# To have it now, right after a release:
+#   gh workflow run update.yml --repo ocluso/homebrew-tap
+# GitHub switches a schedule off after 60 days in which nothing happened in a repository.
+# If no run shows up after a release: gh workflow enable update.yml --repo ocluso/homebrew-tap
+#
+# The action is named by commit: a version tag that is moved later changes nothing here.
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  # A pull request only tries the script, in a copy: test.sh.
+  test:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: try update.sh on the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./test.sh
+  update:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # to commit the formula and the cask, here and nowhere else
+    concurrency:
+      group: update
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: read the release, check every file, write the formula and the cask
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./update.sh
+      - name: check what was written
+        run: for f in Formula/ocluso.rb Casks/ocluso-app.rb; do ruby -c "$f"; done
+      - name: commit
+        run: |
+          git add Formula/ocluso.rb Casks/ocluso-app.rb
+          if git diff --cached --quiet; then echo "nothing changed"; exit 0; fi
+          at() { sed -n 's/^ *version "\(.*\)"$/\1/p' "$1" | head -1; }
+          message=
+          for f in $(git diff --cached --name-only); do
+            case "$f" in
+            Formula/ocluso.rb) one="ocluso $(at "$f")" ;;
+            Casks/ocluso-app.rb) one="ocluso-app $(at "$f")" ;;
+            esac
+            message="${message:+$message, }$one"
+          done
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "$message"
+          git push -q origin HEAD:main
+          echo "pushed: $message" | tee -a "$GITHUB_STEP_SUMMARY"
