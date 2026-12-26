@@ -7,10 +7,11 @@ cask "ocluso-app" do
   desc "Menu bar app that keeps API keys out of files, chats and logs"
   homepage "https://ocluso.com/"
 
-  depends_on formula: "ocluso/tap/ocluso"
   depends_on macos: :sonoma
 
   app "Ocluso.app"
+  # The CLI inside the app, so that the formula is not needed. If it is installed, its CLI stays.
+  binary "#{appdir}/Ocluso.app/Contents/Resources/ocluso"
 
   # ~/.config/ocluso is left alone: it lists the keys in your keychain.
   # Run ocluso teardown before you uninstall.
